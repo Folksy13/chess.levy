@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess.com — Играть с тренером</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chess.js для настоящей игры -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <!-- Шрифт Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #161512;
+            background-image: radial-gradient(circle at 70% 45%, #24292e 0%, #14171a 60%, #0d0f11 100%);
+            color: #f1f1f1;
+            margin: 0;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* Левая панель навигации */
+        .sidebar {
+            background-color: #1c1b19;
+            border-right: 1px solid #2b2926;
+        }
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 14px;
+            color: #bababa;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+        .nav-item:hover { background-color: #2b2926; color: #fff; }
+        .nav-item.active { background-color: #2b2926; color: #81b64c; }
+
+        /* Сланцевая серо-синяя доска как на скриншотах */
+        .board-wrap {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            max-width: 560px;
+            aspect-ratio: 1 / 1;
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65);
+        }
+        .sq {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+        .sq-light { background-color: #7b8a97; }
+        .sq-dark { background-color: #4b5563; }
+        .sq.selected { background-color: rgba(255, 255, 102, 0.55) !important; }
+        .sq.last-move { background-color: rgba(155, 199, 0, 0.38) !important; }
+
+        /* Подсказки возможных ходов */
+        .hint-dot {
+            position: absolute;
+            width: 28%;
+            height: 28%;
+            border-radius: 9999px;
+            background: rgba(0, 0, 0, 0.28);
+            pointer-events: none;
+            z-index: 4;
+        }
+        .hint-ring {
+            position: absolute;
+            inset: 6%;
+            border-radius: 9999px;
+            border: 4px solid rgba(0, 0, 0, 0.32);
+            pointer-events: none;
+            z-index: 4;
+        }
+
+        /* Координаты на доске */
+        .coord-rank {
+            position: absolute;
+            top: 2px;
+            left: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.55);
+            pointer-events: none;
+        }
+        .coord-file {
+            position: absolute;
+            bottom: 1px;
+            right: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.55);
+            pointer-events: none;
+        }
+
+        /* Шахматные фигуры */
+        .piece {
+            font-size: clamp(28px, 5.2vw, 48px);
+            line-height: 1;
+            z-index: 5;
+            pointer-events: none;
+            transition: transform 0.12s ease;
+        }
+        .piece-white {
+            color: #f8fafc;
+            text-shadow: 0 2px 3px rgba(0, 0, 0, 0.75), 0 0 1px #000;
+        }
+        .piece-black {
+            color: #111827;
+            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.25);
+        }
+
+        /* Значок реакции на ход (!!, ✓, 📖, !?) */
+        .move-badge {
+            position: absolute;
+            top: 3px;
+            right: 3px;
+            width: 22px;
+            height: 22px;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 800;
+            color: #fff;
+            z-index: 15;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+            border: 1.5px solid rgba(255,255,255,0.8);
+            animation: popIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.2); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* Eval Bar */
+        .eval-bar {
+            width: 22px;
+            background: #2f2c29;
+            border-radius: 4px;
+            overflow: hidden;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            box-shadow: inset 0 0 6px rgba(0,0,0,0.6);
+        }
+        .eval-fill {
+            background: #ffffff;
+            width: 100%;
+            transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .eval-score {
+            position: absolute;
+            bottom: 4px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 9px;
+            font-weight: 800;
+            color: #111;
+            pointer-events: none;
+        }
+        .eval-score.dark-bg {
+            top: 4px;
+            bottom: auto;
+            color: #fff;
+        }
+
+        /* Фирменная зелёная кнопка Chess.com */
+        .btn-chess {
+            background: linear-gradient(180deg, #95c957 0%, #81b64c 100%);
+            box-shadow: 0 4px 0 #5b8730, 0 8px 18px rgba(0,0,0,0.35);
+            color: #fff;
+            font-weight: 800;
+            border-radius: 10px;
+            transition: transform 0.08s, filter 0.12s;
+        }
+        .btn-chess:hover { filter: brightness(1.06); }
+        .btn-chess:active { transform: translateY(2px); box-shadow: 0 2px 0 #5b8730; }
+
+        /* Карточки в правой панели */
+        .mode-card {
+            background: rgba(38, 36, 33, 0.9);
+            border: 1px solid #3c3935;
+            border-radius: 12px;
+            transition: transform 0.15s, border-color 0.15s, background 0.15s;
+        }
+        .mode-card:hover {
+            border-color: #81b64c;
+            background: rgba(48, 45, 41, 0.95);
+            transform: translateY(-1px);
+        }
+
+        /* Анимация тряски экрана */
+        @keyframes shake {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-6px, 4px); }
+            40% { transform: translate(6px, -4px); }
+            60% { transform: translate(-4px, -5px); }
+            80% { transform: translate(5px, 3px); }
+        }
+        .shake { animation: shake 0.35s linear infinite; }
+
+        /* Карточки тренеров в модалке */
+        .coach-card {
+            position: relative;
+            background: #262421;
+            border: 2px solid #3c3935;
+            border-radius: 12px;
+            padding: 10px 8px;
+            text-align: center;
+            cursor: pointer;
+            transition: transform 0.15s, border-color 0.15s, opacity 0.4s;
+        }
+        .coach-card:hover { border-color: #81b64c; transform: translateY(-2px); }
+        .coach-card.selected { border-color: #81b64c; background: #2f3328; }
+        .coach-card.destroyed {
+            filter: grayscale(1) brightness(0.2) contrast(1.4);
+            opacity: 0.25;
+            transform: scale(0.88) rotate(-4deg);
+            pointer-events: none;
+        }
+        .coach-card.blue-glow {
+            border-color: #38bdf8 !important;
+            box-shadow: 0 0 22px rgba(56, 189, 248, 0.8);
+        }
+
+        /* Canvas для лазеров и частиц */
+        #fx-canvas {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        /* Скроллбар чата */
+        #chat-messages::-webkit-scrollbar { width: 5px; }
+        #chat-messages::-webkit-scrollbar-thumb { background: #3c3935; border-radius: 4px; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Canvas для лазеров и частиц -->
+    <canvas id="fx-canvas"></canvas>
+
+    <!-- ЛЕВАЯ ПАНЕЛЬ НАВИГАЦИИ -->
+    <aside class="sidebar w-full lg:w-52 shrink-0 flex lg:flex-col justify-between p-3 gap-2">
+        <div class="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible">
+            <!-- Логотип -->
+            <div class="flex items-center gap-2 px-2 py-2 mr-2 lg:mr-0 lg:mb-3 shrink-0">
+                <span class="text-2xl leading-none">♟️</span>
+                <span class="font-extrabold text-xl tracking-tight text-white">Chess<span class="text-[#81b64c]">.com</span></span>
+            </div>
+
+            <div class="nav-item active" data-tab="play" onclick="switchTab('play')">
+                <span>♟️</span><span class="whitespace-nowrap">Играть</span>
+            </div>
+            <div class="nav-item" data-tab="puzzles" onclick="switchTab('puzzles')">
+                <span>🧩</span><span class="whitespace-nowrap">Задачи</span>
+            </div>
+            <div class="nav-item" data-tab="learn" onclick="switchTab('learn')">
+                <span>🎓</span><span class="whitespace-nowrap">Учёба</span>
+            </div>
+            <div class="nav-item" data-tab="coach" onclick="switchTab('coach')">
+                <span>🧔</span><span class="whitespace-nowrap">Играть с тренером</span>
+            </div>
+        </div>
+
+        <!-- Профиль игрока -->
+        <div class="hidden lg:flex flex-col gap-2 pt-3 border-t border-[#2b2926]">
+            <button onclick="toggleSound()" id="sound-btn" class="text-xs text-left px-3 py-1.5 rounded bg-[#262421] hover:bg-[#33302c] text-gray-300">
+                🔊 Звук: Вкл
+            </button>
+            <div class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-[#262421] cursor-pointer">
+                <div class="w-8 h-8 rounded bg-indigo-600 flex items-center justify-center font-bold text-sm">F</div>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-white truncate">Folksy13 🇮🇹</div>
+                    <div class="text-[10px] text-gray-400">Online</div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ЦЕНТРАЛЬНАЯ ЧАСТЬ: ДОСКА -->
+    <main class="flex-1 flex flex-col items-center justify-center p-3 sm:p-5 gap-2">
+        <div class="w-full max-w-[592px] flex flex-col gap-2">
+
+            <!-- Верхняя плашка: Противник (по умолчанию) или Тренер -->
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 cursor-pointer group" onclick="openCoachModal()" title="Нажми, чтобы выбрать тренера">
+                    <div class="relative w-10 h-10 rounded-lg overflow-hidden border-2 border-[#3c3935] group-hover:border-[#81b64c] bg-[#262421] flex items-center justify-center shrink-0">
+                        <img id="top-avatar-img" src="" alt="avatar" class="w-full h-full object-cover hidden">
+                        <span id="top-avatar-placeholder" class="text-xl text-gray-400">👤</span>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <span id="top-name" class="font-bold text-sm text-white group-hover:text-[#81b64c] transition">Противник</span>
+                            <span id="top-rating" class="text-xs text-gray-400 hidden">(2400)</span>
+                        </div>
+                        <div id="top-hint" class="text-[11px] text-gray-400">Нажми на аватарку, чтобы выбрать тренера</div>
+                    </div>
+                </div>
+
+                <!-- Кнопка тестового мата Леви -->
+                <button onclick="triggerCheckmateRage()" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-500 text-white shadow transition">
+                    ⚡ Мат Леви (Тест)
+                </button>
+            </div>
+
+            <!-- Eval bar + Доска -->
+            <div class="flex gap-2.5 items-stretch justify-center">
+                <div class="eval-bar hidden sm:flex">
+                    <div id="eval-fill" class="eval-fill" style="height: 50%;"></div>
+                    <div id="eval-score" class="eval-score">0.0</div>
+                </div>
+                <div id="board" class="board-wrap"></div>
+            </div>
+
+            <!-- Нижняя плашка: Игрок -->
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-extrabold text-sm">F</div>
+                    <div>
+                        <div class="font-bold text-sm text-white">Folksy13 🇮🇹</div>
+                        <div id="game-status" class="text-[11px] text-[#81b64c] font-semibold">Твой ход (Белые)</div>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button id="auto-play-btn" onclick="toggleAutoPlay()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#2b2926] hover:bg-[#3a3733] text-gray-200">
+                        ▶ Авто-игра
+                    </button>
+                    <button onclick="resetGame()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#2b2926] hover:bg-[#3a3733] text-gray-200">
+                        ↺ Новая партия
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ПРАВАЯ ПАНЕЛЬ -->
+    <aside class="w-full lg:w-[340px] shrink-0 p-3 sm:p-4 flex flex-col gap-3">
+
+        <!-- Вкладка: ИГРАТЬ (по умолчанию) -->
+        <div id="panel-play" class="flex flex-col gap-3 bg-[#21201d] border border-[#2f2d29] rounded-2xl p-4 h-full">
+            <div class="flex items-center gap-2.5 pb-2 border-b border-[#2f2d29]">
+                <span class="text-2xl">♟️</span>
+                <h2 class="text-lg font-extrabold text-white">Играть в шахматы</h2>
+            </div>
+            <button onclick="switchTab('coach')" class="mode-card p-3.5 flex items-center gap-3 text-left">
+                <span class="text-2xl">🧔</span>
+                <div>
+                    <div class="font-bold text-sm text-white">Играть с тренером</div>
+                    <div class="text-xs text-gray-400">Леви, Магнус, Миттенс и другие</div>
+                </div>
+            </button>
+            <button onclick="openCoachModal()" class="mode-card p-3.5 flex items-center gap-3 text-left">
+                <span class="text-2xl">🤖</span>
+                <div>
+                    <div class="font-bold text-sm text-white">Выбрать тренера</div>
+                    <div class="text-xs text-gray-400">Открой список всех 9 тренеров</div>
+                </div>
+            </button>
+            <button onclick="switchTab('puzzles')" class="mode-card p-3.5 flex items-center gap-3 text-left">
+                <span class="text-2xl">🧩</span>
+                <div>
+                    <div class="font-bold text-sm text-white">Задачи</div>
+                    <div class="text-xs text-gray-400">Прокачай тактику по уровням</div>
+                </div>
+            </button>
+            <button onclick="resetGame()" class="btn-chess py-3.5 text-base mt-auto">
+                Начать партию
+            </button>
+        </div>
+
+        <!-- Вкладка: ЗАДАЧИ -->
+        <div id="panel-puzzles" class="hidden flex-col gap-3 bg-gradient-to-b from-[#2f4b2b] to-[#1f2e1d] border border-[#3d6338] rounded-2xl p-4 h-full">
+            <div class="flex items-center gap-2 pb-2 border-b border-white/10">
+                <span class="text-2xl">🧩</span>
+                <h2 class="text-lg font-extrabold text-white">Задачи</h2>
+            </div>
+            <div class="grid grid-cols-5 gap-2 my-4">
+                <div class="aspect-square rounded-lg bg-[#81b64c] flex items-center justify-center font-extrabold text-white shadow">1</div>
+                <div class="aspect-square rounded-lg bg-[#4e6b43] flex items-center justify-center font-bold text-gray-200">2</div>
+                <div class="aspect-square rounded-lg bg-[#4e6b43] flex items-center justify-center font-bold text-gray-200">3</div>
+                <div class="aspect-square rounded-lg bg-[#4e6b43] flex items-center justify-center font-bold text-gray-200">4</div>
+                <div class="aspect-square rounded-lg bg-[#4e6b43] flex items-center justify-center font-bold text-gray-200">5</div>
+                <div class="aspect-square rounded-lg bg-[#384c31] flex items-center justify-center font-bold text-gray-400">6</div>
+                <div class="aspect-square rounded-lg bg-[#384c31] flex items-center justify-center font-bold text-gray-400">7</div>
+                <div class="aspect-square rounded-lg bg-[#384c31] flex items-center justify-center font-bold text-gray-400">8</div>
+                <div class="aspect-square rounded-lg bg-[#384c31] flex items-center justify-center font-bold text-gray-400">9</div>
+                <div class="aspect-square rounded-lg bg-[#384c31] flex items-center justify-center font-bold text-gray-400">10</div>
+            </div>
+            <button onclick="switchTab('coach')" class="btn-chess py-3 text-sm mt-auto">
+                Решать задачи с тренером
+            </button>
+        </div>
+
+        <!-- Вкладка: ИГРАТЬ С ТРЕНЕРОМ / УЧЁБА (С ЧАТОМ) -->
+        <div id="panel-coach" class="hidden flex-col gap-3 bg-[#21201d] border border-[#2f2d29] rounded-2xl p-4 h-full">
+            <div class="flex items-center justify-between border-b border-[#2f2d29] pb-2">
+                <h2 class="text-base font-extrabold text-white">Играть с тренером</h2>
+                <button onclick="openCoachModal()" class="text-xs font-semibold text-[#81b64c] hover:underline">Сменить</button>
+            </div>
+
+            <!-- Аватарка тренера и пузырь с репликой -->
+            <div class="flex items-start gap-2.5">
+                <img id="panel-coach-img" src="image_f4fd1d.png" onclick="openCoachModal()" class="w-14 h-14 rounded-xl object-cover border-2 border-[#3c3935] hover:border-[#81b64c] cursor-pointer shrink-0 bg-[#2b2926]" alt="coach">
+                <div id="coach-bubble" class="relative bg-white text-[#1a1a1a] text-xs font-semibold p-2.5 rounded-xl rounded-tl-none shadow leading-snug min-h-[54px] flex-1">
+                    Давай сыграем, только не ной, когда я тебя разнесу!
+                </div>
+            </div>
+
+            <!-- Выбор сложности (меняет ЭЛО тренера) -->
+            <div class="flex flex-col gap-1.5">
+                <button data-diff="amateur" onclick="setDifficulty('amateur')" class="diff-btn text-left px-3 py-2 rounded-xl border border-[#3c3935] bg-[#262421] hover:border-[#81b64c] transition">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-white">Любитель</span>
+                        <span class="text-[11px] font-bold text-[#81b64c]">100 ЭЛО</span>
+                    </div>
+                </button>
+                <button data-diff="balanced" onclick="setDifficulty('balanced')" class="diff-btn text-left px-3 py-2 rounded-xl border border-[#81b64c] bg-[#2f3328] hover:border-[#81b64c] transition">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-white">Равная борьба</span>
+                        <span class="text-[11px] font-bold text-[#81b64c]">1100 ЭЛО</span>
+                    </div>
+                </button>
+                <button data-diff="challenge" onclick="setDifficulty('challenge')" class="diff-btn text-left px-3 py-2 rounded-xl border border-[#3c3935] bg-[#262421] hover:border-[#81b64c] transition">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-white">Отправляем вызов</span>
+                        <span class="text-[11px] font-bold text-[#81b64c]">3200 ЭЛО</span>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Чат с тренером -->
+            <div class="flex flex-col flex-1 min-h-[140px] max-h-[220px] bg-[#1c1b19] border border-[#2f2d29] rounded-xl overflow-hidden">
+                <div id="chat-messages" class="flex-1 p-2.5 overflow-y-auto flex flex-col gap-2 text-xs">
+                    <div class="bg-[#2b2926] text-gray-200 px-2.5 py-1.5 rounded-lg self-start max-w-[90%]">
+                        <span class="font-bold text-[#81b64c]">Леви:</span> Давай сыграем, только не ной, когда я тебя разнесу!
+                    </div>
+                </div>
+                <form onsubmit="sendChatMessage(event)" class="flex border-t border-[#2f2d29] bg-[#21201d]">
+                    <input id="chat-input" type="text" placeholder="Написать тренеру..." class="flex-1 bg-transparent px-3 py-2 text-xs text-white outline-none">
+                    <button type="submit" class="px-3 py-2 text-xs font-bold text-[#81b64c] hover:bg-[#2b2926]">Отпр.</button>
+                </form>
+            </div>
+
+            <button onclick="resetGame()" class="btn-chess py-3 text-sm">
+                Новая партия
+            </button>
+        </div>
+    </aside>
+
+    <!-- МОДАЛЬНОЕ ОКНО: ВЫБЕРИ СВОЕГО ТРЕНЕРА (3×3) -->
+    <div id="coach-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-[#21201d] border border-[#3c3935] rounded-2xl w-full max-w-[440px] shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#2f2d29]">
+                <h3 class="font-extrabold text-base text-white">Выбери своего тренера</h3>
+                <button onclick="closeCoachModal()" class="text-gray-400 hover:text-white text-xl leading-none">×</button>
+            </div>
+
+            <!-- Сетка 3x3 для 9 тренеров (включая Миттенса) -->
+            <div id="coaches-grid" class="grid grid-cols-3 gap-2.5 p-4"></div>
+
+            <div class="px-4 pb-4 flex flex-col gap-2">
+                <div id="modal-warning" class="text-[11px] text-center text-gray-400">
+                    Выбирай с умом... Леви не любит конкуренции.
+                </div>
+                <div class="flex gap-2">
+                    <button id="revive-btn" onclick="reviveCoaches()" class="hidden flex-1 py-2.5 rounded-xl bg-[#2b2926] hover:bg-[#3a3733] text-xs font-bold text-white">
+                        ↺ Воскресить всех
+                    </button>
+                    <button onclick="confirmCoachSelection()" class="btn-chess flex-1 py-3 text-sm">
+                        Выбрать тренера
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ЭКРАН ПОБЕДЫ ЛЕВИ (ПОСЛЕ МАТА) -->
+    <div id="levi-win-overlay" class="fixed inset-0 bg-black/85 hidden items-center justify-center p-4 z-[100]">
+        <div class="bg-[#21201d] border-2 border-red-600 rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl">
+            <img src="6.jpg" class="w-24 h-24 rounded-2xl object-cover mx-auto border-2 border-red-500 mb-3" alt="Levi Rage">
+            <h2 class="text-2xl font-extrabold text-red-500 mb-1">ПОБЕДА ЛЕВИ!</h2>
+            <p class="text-xs text-gray-300 mb-4">Ты реально думал, что сможешь поставить мне мат?! Я сжёг твои фигуры к чёртовой матери. Иди учи дебюты!</p>
+            <button onclick="closeWinOverlayAndReset()" class="btn-chess w-full py-3 text-sm">
+                Реванш (если осмелишься)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /* ==============================
+           1. ДАННЫЕ ТРЕНЕРОВ (9 штук)
+        ============================== */
+        const coaches = [
+            { id: 'david', name: 'Давид', rating: 1400, img: 'coachdavid.webp', quote: 'Изучим основы вместе!' },
+            { id: 'sloane', name: 'Sloane', rating: 1500, img: 'coachsloane.webp', quote: 'Люблю красивые тактики.' },
+            { id: 'magnus', name: 'Магнус', rating: 3200, img: 'coachmagnus.webp', quote: 'Хочешь учиться у чемпиона мира?' },
+            { id: 'levi', name: 'Леви', rating: 2400, img: 'image_f4fd1d.png', rageImg: '6.jpg', quote: 'Давай сыграем, только не ной, когда я тебя разнесу!' },
+            { id: 'calvin', name: 'Calvin', rating: 1600, img: 'coachcalvin.webp', quote: 'Спокойный анализ — ключ к победе.' },
+            { id: 'anna', name: 'Анна', rating: 2200, img: 'coachanna.webp', quote: 'Сыграем агрессивный дебют?' },
+            { id: 'ruben', name: 'Ruben', rating: 1800, img: 'coachruben.webp', quote: 'Давай найдём сильный план.' },
+            { id: 'judit', name: 'Judit', rating: 2700, img: 'coachjudit.webp', quote: 'Атакуй короля без пощады!' },
+            { id: 'mittens', name: 'Миттенс', rating: 1, img: 'coachmittens.webp', quote: 'Свобода мысли — это иллюзия. Ты уже выбрал меня, просто не знаешь этого.' }
+        ];
+
+        const mittensQuotes = [
+            'Свобода мысли — это иллюзия. Ты уже выбрал меня, просто не знаешь этого.',
+            'Лазеры Леви временны, но пустота на доске вечна...',
+            'Ты думаешь, что двигаешь фигуры? Нет, фигуры двигают тебя.',
+            'Время — плоский круг. Мяу.',
+            'Даже если сжечь все фигуры, мат неизбежен.'
+        ];
+
+        const captureCommentsLevi = [
+            'Ах ты ж хитрая задница! За пешку ответишь.',
+            'Ну и подавись этой пешкой, всё равно проиграешь.',
+            'Бл*дь, опять зевнул... Ладно, щас отомщу!',
+            'Ты серьёзно рад одной съеденной фигуре? Наивный.'
+        ];
+
+        const goodMoveCommentsLevi = [
+            'Хм, ладно, это было не совсем ужасно.',
+            'Случайно угадал нормальный ход?',
+            'Неплохо... для уровня 400 ЭЛО.'
+        ];
+
+        const blunderCommentsLevi = [
+            'Хахаха! Что за помойный ход?!',
+            'Я бы на твоём месте уже нажал «Сдаться».',
+            'О, спасибо за бесплатный подарок!'
+        ];
+
+        let activeTab = 'play';
+        let selectedCoachId = 'levi';
+        let pendingCoachId = 'levi';
+        let isLeviRage = false;
+        let isGameOver = false;
+        let soundEnabled = true;
+        let wrongCoachChoices = 0; // Счётчик выборов не Леви
+        const destroyedCoaches = new Set(); // Уже уничтоженные тренеры
+        let beamClash = null; // Активное столкновение лазеров Леви и Миттенса
+        let currentDifficulty = 'balanced'; // amateur (100), balanced (1100), challenge (3200)
+        const difficultyEloMap = { amateur: 100, balanced: 1100, challenge: 3200 };
+        let isAutoPlay = false;
+        let autoPlayTimer = null;
+        let audioCtx = null;
+        function ensureAudio() {
+            if (!soundEnabled) return null;
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            return audioCtx;
+        }
+
+        function playTone(freq, type, duration, vol = 0.12) {
+            const c = ensureAudio();
+            if (!c) return;
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, c.currentTime);
+            gain.gain.setValueAtTime(vol, c.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(c.destination);
+            osc.start();
+            osc.stop(c.currentTime + duration);
+        }
+
+        function playLaserSound(isBlue = false) {
+            const c = ensureAudio();
+            if (!c) return;
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(isBlue ? 1200 : 720, c.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(isBlue ? 260 : 90, c.currentTime + 0.28);
+            gain.gain.setValueAtTime(0.16, c.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.28);
+            osc.connect(gain);
+            gain.connect(c.destination);
+            osc.start();
+            osc.stop(c.currentTime + 0.28);
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-btn').textContent = soundEnabled ? '🔊 Звук: Вкл' : '🔇 Звук: Выкл';
+        }
+
+        /* ==============================
+           3. CANVAS ДЛЯ ЛАЗЕРОВ И ЧАСТИЦ
+        ============================== */
+        const canvas = document.getElementById('fx-canvas');
+        const ctx = canvas.getContext('2d');
+        const lasers = [];
+        const particles = [];
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function spawnLaser(x1, y1, x2, y2, color = '#ff2a2a') {
+            lasers.push({ x1, y1, x2, y2, color, life: 1.0 });
+            playLaserSound(color === '#38bdf8');
+        }
+
+        function spawnExplosion(x, y, color = '#ff6b2b') {
+            for (let i = 0; i < 20; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 1.5 + Math.random() * 5;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    r: 2 + Math.random() * 4,
+                    color: Math.random() > 0.35 ? color : '#fff2a8',
+                    life: 1.0
+                });
+            }
+        }
+
+        function animateFX() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Лазеры
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                const l = lasers[i];
+                ctx.save();
+                ctx.globalAlpha = l.life;
+                ctx.strokeStyle = l.color;
+                ctx.lineWidth = 10 * l.life;
+                ctx.shadowColor = l.color;
+                ctx.shadowBlur = 22;
+                ctx.beginPath();
+                ctx.moveTo(l.x1, l.y1);
+                ctx.lineTo(l.x2, l.y2);
+                ctx.stroke();
+
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3 * l.life;
+                ctx.beginPath();
+                ctx.moveTo(l.x1, l.y1);
+                ctx.lineTo(l.x2, l.y2);
+                ctx.stroke();
+                ctx.restore();
+
+                l.life -= 0.045;
+                if (l.life <= 0) lasers.splice(i, 1);
+            }
+
+            // Частицы
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.08;
+                p.life -= 0.03;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, p.life);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            // Столкновение лазеров (Леви vs Миттенс)
+            if (beamClash && beamClash.life > 0) {
+                const { lx, ly, mx, my, life } = beamClash;
+                const midX = (lx + mx) / 2;
+                const midY = (ly + my) / 2;
+                const alpha = Math.min(1, life * 1.5);
+
+                // Красный луч Леви до центра
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.strokeStyle = '#ff2a2a';
+                ctx.lineWidth = 10;
+                ctx.shadowColor = '#ff2a2a';
+                ctx.shadowBlur = 24;
+                ctx.beginPath();
+                ctx.moveTo(lx, ly);
+                ctx.lineTo(midX, midY);
+                ctx.stroke();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.restore();
+
+                // Синий луч Миттенса до центра
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 10;
+                ctx.shadowColor = '#38bdf8';
+                ctx.shadowBlur = 24;
+                ctx.beginPath();
+                ctx.moveTo(mx, my);
+                ctx.lineTo(midX, midY);
+                ctx.stroke();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.restore();
+
+                // Энергетический шар в точке столкновения
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                const pulse = 14 + Math.sin(Date.now() * 0.04) * 5;
+                const grad = ctx.createRadialGradient(midX, midY, 2, midX, midY, pulse * 1.8);
+                grad.addColorStop(0, '#ffffff');
+                grad.addColorStop(0.4, '#c084fc');
+                grad.addColorStop(1, 'rgba(56,189,248,0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(midX, midY, pulse * 1.8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                // Искры в центре
+                if (Math.random() < 0.7) {
+                    const ang = Math.random() * Math.PI * 2;
+                    const spd = 1 + Math.random() * 4;
+                    particles.push({
+                        x: midX, y: midY,
+                        vx: Math.cos(ang) * spd,
+                        vy: Math.sin(ang) * spd,
+                        r: 2 + Math.random() * 3,
+                        color: Math.random() > 0.5 ? '#ff2a2a' : '#38bdf8',
+                        life: 0.7
+                    });
+                }
+
+                beamClash.life -= 0.008;
+                if (beamClash.life <= 0) beamClash = null;
+            }
+
+            requestAnimationFrame(animateFX);
+        }
+        animateFX();
+
+        /* ==============================
+           4. НАВИГАЦИЯ И ПАНЕЛИ
+        ============================== */
+        function switchTab(tab) {
+            activeTab = tab;
+            document.querySelectorAll('.nav-item').forEach(el => {
+                el.classList.toggle('active', el.dataset.tab === tab);
+            });
+            document.getElementById('panel-play').classList.toggle('hidden', tab !== 'play');
+            document.getElementById('panel-puzzles').classList.toggle('hidden', tab !== 'puzzles');
+            document.getElementById('panel-coach').classList.toggle('hidden', !(tab === 'coach' || tab === 'learn'));
+            document.getElementById('panel-coach').classList.toggle('flex', tab === 'coach' || tab === 'learn');
+            document.getElementById('panel-play').classList.toggle('flex', tab === 'play');
+            document.getElementById('panel-puzzles').classList.toggle('flex', tab === 'puzzles');
+
+            updateTopHeader();
+        }
+
+        function updateTopHeader() {
+            const img = document.getElementById('top-avatar-img');
+            const ph = document.getElementById('top-avatar-placeholder');
+            const name = document.getElementById('top-name');
+            const rating = document.getElementById('top-rating');
+            const hint = document.getElementById('top-hint');
+
+            if (activeTab === 'play') {
+                img.classList.add('hidden');
+                ph.classList.remove('hidden');
+                name.textContent = 'Противник';
+                rating.classList.add('hidden');
+                hint.textContent = 'Нажми на аватарку, чтобы выбрать тренера';
+            } else {
+                const c = coaches.find(x => x.id === selectedCoachId) || coaches[3];
+                const src = (c.id === 'levi' && isLeviRage) ? c.rageImg : c.img;
+                const currentElo = difficultyEloMap[currentDifficulty] || c.rating;
+                img.src = src;
+                img.classList.remove('hidden');
+                ph.classList.add('hidden');
+                name.textContent = 'Тренер ' + c.name;
+                rating.textContent = `(${currentElo})`;
+                rating.classList.remove('hidden');
+                hint.textContent = 'Нажми на аватарку, чтобы сменить';
+
+                document.getElementById('panel-coach-img').src = src;
+                document.getElementById('coach-bubble').textContent = c.id === 'mittens'
+                    ? mittensQuotes[Math.floor(Math.random() * mittensQuotes.length)]
+                    : c.quote;
+            }
+        }
+
+        function setDifficulty(level) {
+            currentDifficulty = level;
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                const active = btn.dataset.diff === level;
+                btn.classList.toggle('border-[#81b64c]', active);
+                btn.classList.toggle('bg-[#2f3328]', active);
+                btn.classList.toggle('border-[#3c3935]', !active);
+                btn.classList.toggle('bg-[#262421]', !active);
+            });
+            updateTopHeader();
+        }
+
+        /* ==============================
+           5. МОДАЛЬНОЕ ОКНО ВЫБОРА ТРЕНЕРА
+        ============================== */
+        function renderCoachesGrid() {
+            const grid = document.getElementById('coaches-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+
+            coaches.forEach(c => {
+                const card = document.createElement('div');
+                card.id = `card-${c.id}`;
+                card.className = 'coach-card';
+                if (pendingCoachId === c.id) card.classList.add('selected');
+                if (destroyedCoaches.has(c.id)) card.classList.add('destroyed');
+
+                const src = (c.id === 'levi' && isLeviRage) ? c.rageImg : c.img;
+                card.innerHTML = `
+                    <img src="${src}" alt="${c.name}" class="w-16 h-16 rounded-xl object-cover mx-auto mb-1.5 bg-[#1a1917]">
+                    <div class="text-xs font-bold text-white truncate">${c.name}</div>
+                    <div class="text-[10px] text-gray-400">(${c.rating})</div>
+                `;
+
+                card.onclick = () => {
+                    if (destroyedCoaches.has(c.id)) return;
+                    pendingCoachId = c.id;
+                    document.querySelectorAll('.coach-card').forEach(el => el.classList.remove('selected'));
+                    card.classList.add('selected');
+                };
+
+                grid.appendChild(card);
+            });
+        }
+
+        function openCoachModal() {
+            pendingCoachId = selectedCoachId;
+            renderCoachesGrid();
+            const modal = document.getElementById('coach-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeCoachModal() {
+            beamClash = null;
+            const modal = document.getElementById('coach-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function reviveCoaches() {
+            destroyedCoaches.clear();
+            wrongCoachChoices = 0;
+            isLeviRage = false;
+            beamClash = null;
+            document.getElementById('modal-warning').textContent = 'Выбирай с умом... Леви не любит конкуренции.';
+            document.getElementById('revive-btn').classList.add('hidden');
+            renderCoachesGrid();
+            updateTopHeader();
+        }
+
+        function confirmCoachSelection() {
+            if (pendingCoachId === 'levi') {
+                selectedCoachId = 'levi';
+                isLeviRage = false;
+                beamClash = null;
+                closeCoachModal();
+                switchTab('coach');
+                return;
+            }
+
+            if (destroyedCoaches.has(pendingCoachId)) return;
+
+            // ЛЕВИ ВПАДАЕТ В ЯРОСТЬ!
+            isLeviRage = true;
+            const leviCard = document.getElementById('card-levi');
+            const leviImg = leviCard.querySelector('img');
+            leviImg.src = '6.jpg';
+            document.body.classList.add('shake');
+            setTimeout(() => document.body.classList.remove('shake'), 1000);
+
+            const leviRect = leviCard.getBoundingClientRect();
+            const lx = leviRect.left + leviRect.width / 2;
+            const ly = leviRect.top + leviRect.height * 0.4;
+
+            // Если выбран Миттенс — одновременный выстрел и столкновение лазеров в центре!
+            if (pendingCoachId === 'mittens') {
+                const mittensCard = document.getElementById('card-mittens');
+                const mRect = mittensCard.getBoundingClientRect();
+                const mx = mRect.left + mRect.width / 2;
+                const my = mRect.top + mRect.height * 0.4;
+
+                mittensCard.classList.add('blue-glow');
+                document.getElementById('modal-warning').textContent = mittensQuotes[Math.floor(Math.random() * mittensQuotes.length)];
+
+                // Запускаем столкновение лучей в центре
+                beamClash = { lx, ly, mx, my, life: 1.8 };
+                playLaserSound(false);
+                setTimeout(() => playLaserSound(true), 80);
+
+                selectedCoachId = 'mittens';
+                updateTopHeader();
+                document.getElementById('revive-btn').classList.remove('hidden');
+                return;
+            }
+
+            // Обычный другой тренер: счётчик выборов
+            wrongCoachChoices++;
+            const targetCard = document.getElementById(`card-${pendingCoachId}`);
+            if (targetCard) {
+                const r = targetCard.getBoundingClientRect();
+                spawnLaser(lx, ly, r.left + r.width / 2, r.top + r.height / 2, '#ff2a2a');
+                spawnExplosion(r.left + r.width / 2, r.top + r.height / 2, '#ff5722');
+                targetCard.classList.add('destroyed');
+                destroyedCoaches.add(pendingCoachId);
+            }
+
+            if (wrongCoachChoices < 3) {
+                document.getElementById('modal-warning').textContent = `Ты серьёзно? Попытка ${wrongCoachChoices}/3 — Леви сжёг его!`;
+            } else {
+                // После 3-го выбора Леви окончательно срывается и сжигает всех остальных (кроме себя и Миттенса)
+                document.getElementById('modal-warning').textContent = 'ХВАТИТ! Я СОЖГУ ИХ ВСЕХ! ТВОЙ ТРЕНЕР — ТОЛЬКО ЛЕВИ!';
+                setTimeout(() => destroyOtherCards(lx, ly), 250);
+            }
+
+            selectedCoachId = 'levi';
+            updateTopHeader();
+            document.getElementById('revive-btn').classList.remove('hidden');
+        }
+
+        function destroyOtherCards(lx, ly) {
+            const victims = coaches.filter(c => c.id !== 'levi' && c.id !== 'mittens' && !destroyedCoaches.has(c.id));
+            victims.forEach((v, idx) => {
+                setTimeout(() => {
+                    const card = document.getElementById(`card-${v.id}`);
+                    if (!card) return;
+                    const r = card.getBoundingClientRect();
+                    spawnLaser(lx, ly, r.left + r.width / 2, r.top + r.height / 2, '#ff2a2a');
+                    spawnExplosion(r.left + r.width / 2, r.top + r.height / 2, '#ff5722');
+                    card.classList.add('destroyed');
+                    destroyedCoaches.add(v.id);
+                }, idx * 140);
+            });
+        }
+
+        /* ==============================
+           6. ШАХМАТНАЯ ДОСКА (chess.js)
+        ============================== */
+        const game = new Chess();
+        let selectedSquare = null;
+        let lastMove = null;
+        let moveBadge = null; // { square, text, bg }
+        const pieceGlyphs = {
+            p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚',
+            P: '♙', R: '♖', N: '♘', B: '♗', Q: '♕', K: '♔'
+        };
+        const pieceValues = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+        function renderBoard() {
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            const board = game.board();
+            const legalTargets = selectedSquare
+                ? game.moves({ square: selectedSquare, verbose: true })
+                : [];
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const sqName = 'abcdefgh'[c] + (8 - r);
+                    const sq = document.createElement('div');
+                    const isLight = (r + c) % 2 === 0;
+                    sq.className = 'sq ' + (isLight ? 'sq-light' : 'sq-dark');
+                    sq.dataset.sq = sqName;
+
+                    if (selectedSquare === sqName) sq.classList.add('selected');
+                    if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) {
+                        sq.classList.add('last-move');
+                    }
+
+                    if (c === 0) {
+                        const rk = document.createElement('span');
+                        rk.className = 'coord-rank';
+                        rk.textContent = 8 - r;
+                        sq.appendChild(rk);
+                    }
+                    if (r === 7) {
+                        const fl = document.createElement('span');
+                        fl.className = 'coord-file';
+                        fl.textContent = 'abcdefgh'[c];
+                        sq.appendChild(fl);
+                    }
+
+                    const p = board[r][c];
+                    if (p) {
+                        const span = document.createElement('span');
+                        span.className = 'piece ' + (p.color === 'w' ? 'piece-white' : 'piece-black');
+                        span.textContent = pieceGlyphs[p.color === 'w' ? p.type.toUpperCase() : p.type];
+                        sq.appendChild(span);
+                    }
+
+                    // Подсказка возможного хода
+                    const hint = legalTargets.find(m => m.to === sqName);
+                    if (hint) {
+                        const dot = document.createElement('div');
+                        dot.className = p ? 'hint-ring' : 'hint-dot';
+                        sq.appendChild(dot);
+                    }
+
+                    // Значок реакции на ход
+                    if (moveBadge && moveBadge.square === sqName) {
+                        const b = document.createElement('div');
+                        b.className = 'move-badge';
+                        b.style.backgroundColor = moveBadge.bg;
+                        b.textContent = moveBadge.text;
+                        sq.appendChild(b);
+                    }
+
+                    sq.onclick = () => onSquareClick(sqName);
+                    boardEl.appendChild(sq);
+                }
+            }
+            updateEvalBar();
+        }
+
+        function onSquareClick(sqName) {
+            if (isGameOver || game.turn() !== 'w') return;
+
+            if (selectedSquare) {
+                const move = game.move({ from: selectedSquare, to: sqName, promotion: 'q' });
+                if (move) {
+                    lastMove = move;
+                    selectedSquare = null;
+                    evaluateMoveBadge(move);
+                    playTone(move.captured ? 320 : 520, 'triangle', 0.08, 0.1);
+                    renderBoard();
+
+                    if (game.in_checkmate()) {
+                        triggerCheckmateRage();
+                        return;
+                    }
+                    document.getElementById('game-status').textContent = 'Думает...';
+                    setTimeout(makeBotMove, 450);
+                    return;
+                }
+            }
+
+            const piece = game.get(sqName);
+            selectedSquare = (piece && piece.color === 'w') ? sqName : null;
+            renderBoard();
+        }
+
+        function evaluateMoveBadge(move) {
+            const historyLen = game.history().length;
+            let text = '✓', bg = '#81b64c', msg = goodMoveCommentsLevi;
+
+            if (game.in_check() || (move.captured && pieceValues[move.captured] >= 5)) {
+                text = '!!'; bg = '#1bada6'; msg = ['Чёрт, ладно, это было сильно...', 'Ого, !! — ты списал у Стокфиша?!'];
+            } else if (move.captured) {
+                text = '✓'; bg = '#81b64c'; msg = captureCommentsLevi;
+            } else if (historyLen <= 4) {
+                text = '📖'; bg = '#a88865'; msg = ['Ну, это теория, даже моя бабушка так ходит.'];
+            } else if (Math.random() < 0.25) {
+                text = '!?'; bg = '#e5a50a'; msg = blunderCommentsLevi;
+            }
+
+            moveBadge = { square: move.to, text, bg };
+            const comment = selectedCoachId === 'mittens'
+                ? mittensQuotes[Math.floor(Math.random() * mittensQuotes.length)]
+                : msg[Math.floor(Math.random() * msg.length)];
+            setCoachMessage(comment);
+        }
+
+        function makeBotMove() {
+            if (isGameOver || game.game_over()) return;
+            let chosen = null;
+            if (currentDifficulty === 'amateur') {
+                // 100 ЭЛО — почти случайный ход
+                const moves = game.moves({ verbose: true });
+                chosen = moves[Math.floor(Math.random() * moves.length)];
+            } else if (currentDifficulty === 'balanced') {
+                // 1100 ЭЛО — неглубокий расчёт
+                chosen = getBestMove(game, 1);
+            } else {
+                // 3200 ЭЛО — минимакс на 2 полухода
+                chosen = getBestMove(game, 2);
+            }
+            if (!chosen) return;
+
+            game.move(chosen);
+            lastMove = chosen;
+            playTone(400, 'triangle', 0.08, 0.09);
+            document.getElementById('game-status').textContent = 'Твой ход (Белые)';
+            renderBoard();
+
+            if (isAutoPlay && !isGameOver && !game.game_over()) {
+                scheduleAutoMove();
+            }
+        }
+
+        function toggleAutoPlay() {
+            isAutoPlay = !isAutoPlay;
+            const btn = document.getElementById('auto-play-btn');
+            if (isAutoPlay) {
+                btn.textContent = '⏹ Стоп авто';
+                btn.classList.add('bg-[#81b64c]', 'text-white');
+                btn.classList.remove('bg-[#2b2926]', 'text-gray-200');
+                if (game.turn() === 'w' && !isGameOver && !game.game_over()) {
+                    scheduleAutoMove();
+                }
+            } else {
+                btn.textContent = '▶ Авто-игра';
+                btn.classList.remove('bg-[#81b64c]', 'text-white');
+                btn.classList.add('bg-[#2b2926]', 'text-gray-200');
+                if (autoPlayTimer) clearTimeout(autoPlayTimer);
+                autoPlayTimer = null;
+            }
+        }
+
+        function scheduleAutoMove() {
+            if (autoPlayTimer) clearTimeout(autoPlayTimer);
+            autoPlayTimer = setTimeout(makeAutoPlayerMove, 750);
+        }
+
+        function makeAutoPlayerMove() {
+            if (!isAutoPlay || isGameOver || game.game_over() || game.turn() !== 'w') return;
+            const moves = game.moves({ verbose: true });
+            if (!moves.length) return;
+
+            // Ищем ход с матом, шахом или взятием (приоритет — поставить шах)
+            let chosen = null;
+            const checkMoves = [];
+            const captureMoves = [];
+            for (const m of moves) {
+                game.move(m);
+                const isMate = game.in_checkmate();
+                const isCheck = game.in_check();
+                game.undo();
+                if (isMate) { chosen = m; break; }
+                if (isCheck) checkMoves.push(m);
+                else if (m.captured) captureMoves.push(m);
+            }
+            if (!chosen) {
+                if (checkMoves.length) chosen = checkMoves[Math.floor(Math.random() * checkMoves.length)];
+                else if (captureMoves.length) chosen = captureMoves[Math.floor(Math.random() * captureMoves.length)];
+                else chosen = moves[Math.floor(Math.random() * moves.length)];
+            }
+
+            const move = game.move(chosen);
+            lastMove = move;
+            selectedSquare = null;
+            evaluateMoveBadge(move);
+            playTone(move.captured ? 320 : 520, 'triangle', 0.08, 0.1);
+            renderBoard();
+
+            if (game.in_checkmate()) {
+                isAutoPlay = false;
+                toggleAutoPlay();
+                triggerCheckmateRage();
+                return;
+            }
+            document.getElementById('game-status').textContent = 'Думает...';
+            setTimeout(makeBotMove, 500);
+        }
+
+        // Оценка позиции (материал + контроль центра)
+        function evaluateBoardStatic(chessObj) {
+            const board = chessObj.board();
+            let total = 0;
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (!p) continue;
+                    const centerBonus = (r >= 2 && r <= 5 && c >= 2 && c <= 5) ? 0.15 : 0;
+                    const val = pieceValues[p.type] + centerBonus;
+                    total += (p.color === 'b' ? val : -val);
+                }
+            }
+            return total;
+        }
+
+        // Минимакс с альфа-бета отсечением
+        function minimax(chessObj, depth, alpha, beta, isMaximizing) {
+            if (depth === 0 || chessObj.game_over()) {
+                return evaluateBoardStatic(chessObj);
+            }
+            const moves = chessObj.moves();
+            if (isMaximizing) {
+                let best = -Infinity;
+                for (const m of moves) {
+                    chessObj.move(m);
+                    const val = minimax(chessObj, depth - 1, alpha, beta, false);
+                    chessObj.undo();
+                    best = Math.max(best, val);
+                    alpha = Math.max(alpha, val);
+                    if (beta <= alpha) break;
+                }
+                return best;
+            } else {
+                let best = Infinity;
+                for (const m of moves) {
+                    chessObj.move(m);
+                    const val = minimax(chessObj, depth - 1, alpha, beta, true);
+                    chessObj.undo();
+                    best = Math.min(best, val);
+                    beta = Math.min(beta, val);
+                    if (beta <= alpha) break;
+                }
+                return best;
+            }
+        }
+
+        function getBestMove(chessObj, depth) {
+            const moves = chessObj.moves({ verbose: true });
+            if (!moves.length) return null;
+            let bestMove = moves[0];
+            let bestVal = -Infinity;
+            for (const m of moves) {
+                chessObj.move(m);
+                const val = minimax(chessObj, depth - 1, -Infinity, Infinity, false);
+                chessObj.undo();
+                if (val > bestVal) {
+                    bestVal = val;
+                    bestMove = m;
+                }
+            }
+            return bestMove;
+        }
+
+        function updateEvalBar() {
+            let score = 0;
+            const board = game.board();
+            for (const row of board) {
+                for (const p of row) {
+                    if (!p) continue;
+                    score += (p.color === 'w' ? 1 : -1) * pieceValues[p.type];
+                }
+            }
+            const clamped = Math.max(-10, Math.min(10, score));
+            const pct = 50 + clamped * 4.5;
+            document.getElementById('eval-fill').style.height = `${pct}%`;
+            const lbl = document.getElementById('eval-score');
+            lbl.textContent = (score > 0 ? '+' : '') + score.toFixed(1);
+            lbl.className = score < 0 ? 'eval-score dark-bg' : 'eval-score';
+        }
+
+        function resetGame() {
+            if (autoPlayTimer) clearTimeout(autoPlayTimer);
+            isAutoPlay = false;
+            const autoBtn = document.getElementById('auto-play-btn');
+            if (autoBtn) {
+                autoBtn.textContent = '▶ Авто-игра';
+                autoBtn.classList.remove('bg-[#81b64c]', 'text-white');
+                autoBtn.classList.add('bg-[#2b2926]', 'text-gray-200');
+            }
+            game.reset();
+            selectedSquare = null;
+            lastMove = null;
+            moveBadge = null;
+            isGameOver = false;
+            isLeviRage = false;
+            document.getElementById('game-status').textContent = 'Твой ход (Белые)';
+            updateTopHeader();
+            renderBoard();
+        }
+
+        /* ==============================
+           7. ЧАТ И ЯРОСТЬ ПРИ МАТЕ
+        ============================== */
+        function setCoachMessage(text) {
+            document.getElementById('coach-bubble').textContent = text;
+            const chat = document.getElementById('chat-messages');
+            const name = selectedCoachId === 'mittens' ? 'Миттенс' : 'Леви';
+            const div = document.createElement('div');
+            div.className = 'bg-[#2b2926] text-gray-200 px-2.5 py-1.5 rounded-lg self-start max-w-[90%]';
+            div.innerHTML = `<span class="font-bold text-[#81b64c]">${name}:</span> ${text}`;
+            chat.appendChild(div);
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        function sendChatMessage(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+
+            const chat = document.getElementById('chat-messages');
+            const userDiv = document.createElement('div');
+            userDiv.className = 'bg-[#81b64c] text-white px-2.5 py-1.5 rounded-lg self-end max-w-[90%] font-medium';
+            userDiv.textContent = text;
+            chat.appendChild(userDiv);
+            chat.scrollTop = chat.scrollHeight;
+
+            if (selectedCoachId === 'mittens') {
+                setTimeout(() => setCoachMessage(mittensQuotes[Math.floor(Math.random() * mittensQuotes.length)]), 300);
+                return;
+            }
+
+            const low = text.toLowerCase();
+            if (/плохо|нуб|слаб|лох|магнус|миттенс|лучше/.test(low)) {
+                isLeviRage = true;
+                updateTopHeader();
+                setCoachMessage('ЧЁ ТЫ СКАЗАЛ, БЛ*ДЬ?! Сейчас я сожгу твою фигуру!');
+                burnRandomWhitePiece();
+            } else {
+                setCoachMessage('Хватит болтать, делай ход!');
+            }
+        }
+
+        function getLaserOrigin() {
+            const topImg = document.getElementById('top-avatar-img');
+            const panelImg = document.getElementById('panel-coach-img');
+            const el = (!topImg.classList.contains('hidden')) ? topImg : panelImg;
+            const r = el.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+
+        function burnRandomWhitePiece() {
+            const sqs = [];
+            const board = game.board();
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (p && p.color === 'w' && p.type !== 'k') {
+                        sqs.push('abcdefgh'[c] + (8 - r));
+                    }
+                }
+            }
+            if (!sqs.length) return;
+            const target = sqs[Math.floor(Math.random() * sqs.length)];
+            const el = document.querySelector(`[data-sq="${target}"]`);
+            if (!el) return;
+
+            const origin = getLaserOrigin();
+            const tr = el.getBoundingClientRect();
+            spawnLaser(origin.x, origin.y, tr.left + tr.width / 2, tr.top + tr.height / 2, '#ff2a2a');
+            spawnExplosion(tr.left + tr.width / 2, tr.top + tr.height / 2, '#ff5722');
+            game.remove(target);
+            renderBoard();
+        }
+
+        function triggerCheckmateRage() {
+            isGameOver = true;
+            isLeviRage = true;
+            switchTab('coach');
+            updateTopHeader();
+            document.body.classList.add('shake');
+            document.getElementById('eval-fill').style.height = '0%';
+            document.getElementById('eval-score').textContent = '-M0';
+            document.getElementById('eval-score').className = 'eval-score dark-bg';
+
+            const targets = [];
+            const board = game.board();
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (p && p.color === 'w') targets.push('abcdefgh'[c] + (8 - r));
+                }
+            }
+
+            targets.forEach((sq, i) => {
+                setTimeout(() => {
+                    const el = document.querySelector(`[data-sq="${sq}"]`);
+                    if (!el) return;
+                    const origin = getLaserOrigin();
+                    const tr = el.getBoundingClientRect();
+                    spawnLaser(origin.x, origin.y, tr.left + tr.width / 2, tr.top + tr.height / 2, '#ff2a2a');
+                    spawnExplosion(tr.left + tr.width / 2, tr.top + tr.height / 2, '#ff5722');
+                    game.remove(sq);
+                    renderBoard();
+                }, i * 110);
+            });
+
+            setTimeout(() => {
+                document.body.classList.remove('shake');
+                const ov = document.getElementById('levi-win-overlay');
+                ov.classList.remove('hidden');
+                ov.classList.add('flex');
+            }, targets.length * 110 + 450);
+        }
+
+        function closeWinOverlayAndReset() {
+            const ov = document.getElementById('levi-win-overlay');
+            ov.classList.add('hidden');
+            ov.classList.remove('flex');
+            resetGame();
+        }
+
+        // Инициализация
+        renderBoard();
+        switchTab('play');
+    </script>
+</body>
+</html>
